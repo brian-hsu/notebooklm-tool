@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "name": "Notebook Toolkit",
+  "short_name": "NB Toolkit",
+  "version": "0.2.1",
+  "description": "強化 Gemini Notebook（NotebookLM）的操作體驗：首頁批次選取、批次刪除、依建立時間排序筆記本。",
+  "content_scripts": [
+    {
+      "matches": [
+        "https://notebooklm.google.com/*",
+        "https://notebook.google.com/*"
+      ],
+      "js": ["src/dom.js", "src/content.js"],
+      "css": ["src/content.css"],
+      "run_at": "document_idle"
+    }
+  ]
+}

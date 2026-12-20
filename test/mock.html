@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>Mock Gemini Notebook 首頁</title>
+<!-- 模擬 2026/12 實測的 Gemini Notebook 首頁結構（格狀檢視 + 無限捲動 + 精選區塊） -->
+<link rel="stylesheet" href="../src/content.css">
+<style>
+  html, body { margin: 0; height: 100%; font-family: system-ui, sans-serif; background: #f8fafd; }
+  .welcome-page-container { height: 100%; overflow-y: auto; }
+  header { display: flex; justify-content: space-between; padding: 12px 24px; background: #fff; }
+  .project-grid-container { display: grid; grid-template-columns: repeat(auto-fill, 220px); gap: 16px; padding: 16px 24px; }
+  project-button { display: block; }
+  mat-card { display: block; position: relative; height: 170px; padding: 16px; border-radius: 16px; background: #e8f0fe; box-sizing: border-box; }
+  .primary-action-button { position: absolute; inset: 0; border-radius: 16px; z-index: 1; }
+  .project-button-box { position: relative; display: flex; justify-content: space-between; }
+  project-action-button { position: relative; z-index: 2; }
+  nb-icon-button button { border: 0; background: none; cursor: pointer; }
+  .project-button-card-title { margin-top: 40px; font-weight: 600; }
+  .project-button-card-subtitle { font-size: 12px; color: #555; }
+  h2 { padding: 0 24px; margin: 16px 0 0; font-weight: 500; }
+  .cdk-overlay-container { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
+  .cdk-overlay-container > * { pointer-events: auto; }
+  .cdk-overlay-backdrop { position: fixed; inset: 0; }
+  [role="menu"] { position: fixed; background: #fff; box-shadow: 0 2px 8px #0004; border-radius: 8px; padding: 4px 0; }
+  [role="menuitem"] { display: block; width: 160px; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; }
+  mat-dialog-container { position: fixed; top: 30%; left: 50%; transform: translateX(-50%); background: #fff; padding: 24px; border-radius: 16px; box-shadow: 0 4px 24px #0005; }
+  #log { padding: 24px; font-size: 12px; }
+  tr[role=row] td { padding: 26px 8px; background: #e8f0fe; }
+  th { text-align: left; padding: 8px; }
+</style>
+</head>
+<body>
+<div class="welcome-page-container">
+  <header>
+    <b>Gemini Notebook (mock)</b>
+    <button aria-label="設定"><mat-icon class="material-icons">more_vert</mat-icon></button>
+  </header>
+  <div class="all-projects-container">
+    <div class="my-projects-container">
+      <h2>我的筆記本</h2>
+      <project-grid><div class="project-grid-container" id="grid"></div></project-grid>
+    </div>
+    <div class="featured-projects-container">
+      <h2>精選筆記本（不應被選到）</h2>
+      <project-grid><div class="project-grid-container" id="featured"></div></project-grid>
+    </div>
+  </div>
+  <p id="log"></p>
+</div>
+<div class="cdk-overlay-container"></div>
+<script>
+  const grid = document.getElementById('grid');
+  const overlay = document.querySelector('.cdk-overlay-container');
+  const log = (m) => (document.getElementById('log').textContent += m + ' | ');
+  // 網站順序＝最近開啟；建立日期刻意打亂（含同一天），用來測排序
+  const names = [
+    '機器學習筆記', '旅遊規劃 2026', 'Brain Workouts', 'Brain Workouts', '共用：團隊週報', '產品需求文件',
+    '論文草稿', 'Podcast 素材', '食譜收藏', '讀書會', '投資筆記', '英文單字', '旅行日記', '會議紀錄',
+  ];
+  const created = [
+    '2026年3月5日', '2026年12月20日', '2026年12月1日', '2026年12月1日', '2025年11月30日', '2026年7月14日',
+    '2026年1月2日', '2026年10月9日', '2024年6月18日', '2026年12月18日', '2026年5月28日', '2026年8月30日',
+    '2026年2月11日', '2026年9月21日',
+  ];
+  const listView = new URLSearchParams(location.search).get('view') === 'list';
+  let rendered = 0;
+
+  function makeCard(name, i, container) {
+    const id = `mock-${String(i).padStart(4, '0')}-aaaa-bbbb-cccc`;
+    const pb = document.createElement('project-button');
+    pb.className = 'project-button';
+    pb.dataset.shared = name.startsWith('共用') ? '1' : '';
+    pb.innerHTML = `<mat-card class="mat-mdc-card project-button-card">
+      <a class="primary-action-button" role="link" href="/notebook/${id}" aria-labelledby="project-${id}-title"></a>
+      <div class="project-button-box">
+        <div class="project-button-box-icon" aria-hidden="true">📒</div>
+        <project-action-button><nb-icon-button data-testid="notebook-more-button" aria-label="專案動作" class="project-button-more">
+          <button aria-label="專案動作" aria-haspopup="menu"><mat-icon class="material-icons">more_vert</mat-icon></button>
+        </nb-icon-button></project-action-button>
+      </div>
+      <div class="project-button-card-title" id="project-${id}-title">${name}</div>
+      <div class="project-button-card-subtitle" id="project-${id}-subtitle">${created[i] || '2026年1月1日'} · ${i + 1} 個來源</div>
+    </mat-card>`;
+    pb.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); log('OPENED ' + name); });
+    pb.querySelector('nb-icon-button button').addEventListener('click', (e) => { e.stopPropagation(); openMenu(pb, e.currentTarget); });
+    container.appendChild(pb);
+  }
+
+  // 清單檢視：仿 project-table 的 tr 結構
+  function makeRow(name, i, tbody) {
+    const id = `mock-${String(i).padStart(4, '0')}-aaaa-bbbb-cccc`;
+    const tr = document.createElement('tr');
+    tr.setAttribute('role', 'row');
+    tr.className = 'mat-mdc-row cdk-row';
+    tr.dataset.shared = name.startsWith('共用') ? '1' : '';
+    tr.innerHTML = `<td class="mat-mdc-cell title-column"><a class="project-table-title" title="${name}" href="/notebook/${id}">📒 ${name}</a></td>
+      <td class="mat-mdc-cell sources-column">${i + 1} 個來源</td>
+      <td class="mat-mdc-cell created-time-column mat-column-createTime">${created[i]}</td>
+      <td class="mat-mdc-cell role-column">${tr.dataset.shared ? '檢視者' : '擁有者'}</td>
+      <td class="mat-mdc-cell actions-column"><project-action-button><nb-icon-button data-testid="notebook-more-button" aria-label="專案動作">
+        <button aria-label="專案動作" aria-haspopup="menu"><mat-icon class="material-icons">more_vert</mat-icon></button>
+      </nb-icon-button></project-action-button></td>`;
+    tr.querySelector('a').addEventListener('click', (e) => { e.preventDefault(); log('OPENED ' + name); });
+    tr.querySelector('nb-icon-button button').addEventListener('click', (e) => { e.stopPropagation(); openMenu(tr, e.currentTarget); });
+    tbody.appendChild(tr);
+  }
+  let tbody = null;
+  if (listView) {
+    grid.outerHTML = `<project-table><table class="project-table" style="width:100%;padding:0 24px;border-spacing:0 4px">
+      <thead><tr><th>標題</th><th>來源</th><th>建立時間</th><th>角色</th><th>動作</th></tr></thead>
+      <tbody id="rows"></tbody><!--container--></table></project-table>`;
+    tbody = document.getElementById('rows');
+  }
+
+  // 無限捲動：一次 6 個
+  function loadMore() {
+    const end = Math.min(rendered + 6, names.length);
+    for (; rendered < end; rendered++) {
+      if (listView) makeRow(names[rendered], rendered, tbody);
+      else makeCard(names[rendered], rendered, grid);
+    }
+  }
+  loadMore();
+  const sc = document.querySelector('.welcome-page-container');
+  sc.addEventListener('scroll', () => {
+    if (sc.scrollTop + sc.clientHeight > sc.scrollHeight - 50) setTimeout(loadMore, 300);
+  });
+  makeCard('精選：世界史入門', 999, document.getElementById('featured'));
+
+  function openMenu(pb, btn) {
+    const r = btn.getBoundingClientRect();
+    overlay.innerHTML = `<div class="cdk-overlay-backdrop"></div><div role="menu" class="mat-mdc-menu-panel project-actions-menu" style="top:${r.bottom}px;left:${r.left}px">
+      <button role="menuitem" class="mat-mdc-menu-item"><mat-icon class="material-icons">edit</mat-icon>編輯標題</button>
+      <button role="menuitem" class="mat-mdc-menu-item"><mat-icon class="material-icons">push_pin</mat-icon>固定至頂端</button>
+      ${pb.dataset.shared ? '' : '<button role="menuitem" class="mat-mdc-menu-item"><mat-icon class="material-icons">delete</mat-icon>刪除</button>'}
+    </div>`;
+    overlay.querySelector('.cdk-overlay-backdrop').onclick = () => (overlay.innerHTML = '');
+    overlay.querySelectorAll('[role=menuitem]').forEach((it) => (it.onclick = () => {
+      overlay.innerHTML = '';
+      if (it.textContent.includes('刪除')) setTimeout(() => openDialog(pb), 150);
+    }));
+  }
+  function openDialog(pb) {
+    overlay.innerHTML = `<mat-dialog-container role="dialog"><p>要刪除這個筆記本嗎？</p>
+      <button class="c">取消</button> <button class="d">刪除</button></mat-dialog-container>`;
+    overlay.querySelector('.c').onclick = () => (overlay.innerHTML = '');
+    overlay.querySelector('.d').onclick = () => {
+      overlay.innerHTML = '';
+      const title = pb.querySelector('[id$="-title"], .project-table-title').textContent.trim();
+      setTimeout(() => { log('DELETED ' + title); pb.remove(); }, 400);
+    };
+  }
+</script>
+<script src="../src/dom.js"></script>
+<script src="../src/content.js"></script>
+</body>
+</html>
